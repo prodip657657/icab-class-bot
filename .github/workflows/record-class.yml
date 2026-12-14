@@ -12,8 +12,9 @@ on:
         required: false
         default: ""
   schedule:
-    # 18:50 Asia/Dhaka = 12:50 UTC — Mon, Fri (Accounting), Sat (Business Law)
-    - cron: "50 12 * * 1,5,6"
+    # No fixed weekday: check CMS schedule hourly (Dhaka daytime/evening).
+    # Job exits quietly when CMS shows no class starting soon.
+    - cron: "0 4-14 * * *"
 
 jobs:
   record:
@@ -62,6 +63,17 @@ jobs:
           rclone copy "out/class.mp4" "gdrive:ICAB ${SUBJECT} Class Recordings/" \
             --drive-use-trash=false -v
           echo "DATE=$DATE" >> "$GITHUB_ENV"
+
+      - name: Make class notes and upload beside video
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          SUBJECT: ${{ inputs.subject || 'Accounting' }}
+        run: |
+          pip install -q requests
+          CLASS_DATE=$(date +%F) python3 scripts/make_notes.py || true
+          if [ -f out/notes.md ]; then
+            rclone copy out/notes.md "gdrive:ICAB ${SUBJECT} Class Recordings/" -v
+          fi
 
       - name: Notify — done
         if: success()
