@@ -1,0 +1,82 @@
+name: Record ICAB Class
+
+on:
+  workflow_dispatch:
+    inputs:
+      subject:
+        description: "Subject"
+        required: true
+        default: "Accounting"
+      meeting_url:
+        description: "Teams meeting URL (blank = fetch from CMS)"
+        required: false
+        default: ""
+  schedule:
+    # 18:50 Asia/Dhaka = 12:50 UTC — Mon, Fri (Accounting), Sat (Business Law)
+    - cron: "50 12 * * 1,5,6"
+
+jobs:
+  record:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install recording stack
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb pulseaudio ffmpeg rclone
+          pip install -q playwright
+          playwright install --with-deps chromium
+
+      - name: Notify — starting
+        env:
+          NOTIFY_URL: ${{ secrets.NOTIFY_URL }}
+          NOTIFY_SECRET: ${{ secrets.NOTIFY_SECRET }}
+        run: |
+          curl -s -X POST "$NOTIFY_URL" -H "x-notify-secret: $NOTIFY_SECRET" \
+            -H "content-type: application/json" \
+            -d '{"status":"Join korchi...","message":"🔴 Class-e join korchi, recording start hocche."}'
+
+      - name: Join and record
+        env:
+          MEETING_URL: ${{ inputs.meeting_url }}
+          SUBJECT: ${{ inputs.subject || 'Accounting' }}
+          CMS_REG: ${{ secrets.CMS_REG }}
+          CMS_PASSWORD: ${{ secrets.CMS_PASSWORD }}
+          NOTIFY_URL: ${{ secrets.NOTIFY_URL }}
+          NOTIFY_SECRET: ${{ secrets.NOTIFY_SECRET }}
+        run: python3 scripts/join_record.py
+
+      - name: Upload to Google Drive
+        env:
+          RCLONE_CONFIG: ${{ secrets.RCLONE_CONFIG }}
+          SUBJECT: ${{ inputs.subject || 'Accounting' }}
+        run: |
+          mkdir -p ~/.config/rclone
+          printf '%s' "$RCLONE_CONFIG" > ~/.config/rclone/rclone.conf
+          DATE=$(date +%F)
+          rclone copy "out/class.mp4" "gdrive:ICAB ${SUBJECT} Class Recordings/" \
+            --drive-use-trash=false -v
+          echo "DATE=$DATE" >> "$GITHUB_ENV"
+
+      - name: Notify — done
+        if: success()
+        env:
+          NOTIFY_URL: ${{ secrets.NOTIFY_URL }}
+          NOTIFY_SECRET: ${{ secrets.NOTIFY_SECRET }}
+          SUBJECT: ${{ inputs.subject || 'Accounting' }}
+        run: |
+          curl -s -X POST "$NOTIFY_URL" -H "x-notify-secret: $NOTIFY_SECRET" \
+            -H "content-type: application/json" \
+            -d "{\"status\":\"Idle\",\"message\":\"✅ ${SUBJECT} class recording Drive-e upload hoyeche (${DATE}).\"}"
+
+      - name: Notify — failed
+        if: failure()
+        env:
+          NOTIFY_URL: ${{ secrets.NOTIFY_URL }}
+          NOTIFY_SECRET: ${{ secrets.NOTIFY_SECRET }}
+        run: |
+          curl -s -X POST "$NOTIFY_URL" -H "x-notify-secret: $NOTIFY_SECRET" \
+            -H "content-type: application/json" \
+            -d '{"status":"Failed","message":"⚠️ Recording job fail koreche. GitHub Actions log check koro."}'
