@@ -29,6 +29,17 @@ def notify(message, status=None):
 
 
 def main():
+    join_at = os.environ.get("JOIN_AT", "").strip()  # "HH:MM" Asia/Dhaka
+    if join_at:
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        now = datetime.now(ZoneInfo("Asia/Dhaka"))
+        hh, mm = map(int, join_at.split(":"))
+        target = now.replace(hour=hh, minute=mm, second=0, microsecond=0)
+        wait = (target - now).total_seconds()
+        if wait > 0:
+            print(f"waiting {wait:.0f}s until {join_at} Dhaka")
+            time.sleep(wait)
     url = os.environ.get("MEETING_URL", "").strip()
     if not url:
         print("MEETING_URL empty; CMS fetch not configured in this run")
@@ -46,10 +57,10 @@ def main():
 
     ff = subprocess.Popen(
         ["ffmpeg", "-y", "-loglevel", "error",
-         "-f", "x11grab", "-video_size", "1920x1080", "-framerate", "15", "-i", ":99",
+         "-f", "x11grab", "-video_size", "1920x1080", "-framerate", "24", "-i", ":99",
          "-f", "pulse", "-ac", "2", "-ar", "48000", "-i", "class_sink.monitor",
-         "-t", str(DURATION), "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23",
-         "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k",
+         "-t", str(DURATION), "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
+         "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k",
          str(OUT / "class.mp4")], env=env)
 
     from playwright.sync_api import sync_playwright
